@@ -1,0 +1,36 @@
+# Turns the files that the bridge's own repository pushes to the branch
+# `incoming` into a release, and removes the branch.
+name: Publish
+
+on:
+  push:
+    branches: [incoming]
+
+permissions:
+  contents: write
+
+concurrency: publish
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: The files arrived whole
+        working-directory: files
+        run: sha256sum --check --strict *.sha256
+      # A draft first: the update appears at once, with every file in place.
+      - name: Release
+        run: |
+          version=$(jq -r .version files/latest.json) tag=bridge-v$(jq -r .version files/latest.json)
+          jq -r .notes files/latest.json > notes.md
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$tag" --yes
+          fi
+          gh release create "$tag" --draft --target "${{ github.event.repository.default_branch }}" \
+            --title "EcoVolt Bridge $version" --notes-file notes.md files/*
+          gh release edit "$tag" --draft=false --latest
+      - run: git push --quiet origin --delete incoming
